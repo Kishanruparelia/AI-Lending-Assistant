@@ -137,7 +137,7 @@ export const INTENT_RULES: IntentRule[] = [
     tools: [],
     kbQuery: 'charges fees processing late foreclosure bounce',
     topicKeyword: 'charges',
-    phrases: ['charges', 'fees', 'processing fee', 'late fee', 'penalty', 'hidden charges', 'bounce charge', 'extra charges', 'what does it cost'],
+    phrases: ['charges', 'fees', 'processing fee', 'late fee', 'penalty', 'hidden charges', 'bounce charge', 'extra charges', 'what does it cost', 'charges for late payment', 'late payment charge'],
     phrasesHi: ['चार्ज क्या हैं', 'फीस कितनी है', 'जुर्माना', 'शुल्क'],
   },
   {

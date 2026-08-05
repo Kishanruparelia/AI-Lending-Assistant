@@ -1,5 +1,7 @@
 # AI Lending Assistant
 
+[![CI](https://github.com/Kishanruparelia/AI-Lending-Assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/Kishanruparelia/AI-Lending-Assistant/actions/workflows/ci.yml)
+
 **An enterprise-grade, AI-native customer support copilot for digital lending — built end-to-end as a product + engineering case study.**
 
 Ask it about your EMI, loan status, KYC, or foreclosure. It answers from real account data via tool-calling, cites real policy documents via retrieval-augmented generation (RAG), knows when it isn't sure, and hands off to a human when it should. Every one of those decisions is real, readable code — nothing here is a hardcoded demo script.
@@ -13,6 +15,7 @@ Ask it about your EMI, loan status, KYC, or foreclosure. It answers from real ac
 ## Contents
 
 - [Quick start](#quick-start)
+- [Testing & evaluation](#testing--evaluation)
 - [The problem this is solving](#the-problem-this-is-solving)
 - [What it can do](#what-it-can-do)
 - [A conversation, traced end-to-end](#a-conversation-traced-end-to-end)
@@ -45,6 +48,17 @@ Open the printed `localhost` URL. That's it — **no API key, no backend, no dat
 ```bash
 npm run build   # production build (tsc + vite build)
 ```
+
+---
+
+## Testing & evaluation
+
+```bash
+npm run test    # 117 unit + integration tests (Vitest)
+npm run eval    # golden-set accuracy eval — 36 real questions, reports intent/route/confidence/escalation accuracy
+```
+
+These are two different kinds of check, on purpose: tests answer "does the code work," the eval harness answers "does the AI still get real questions right" (currently **100% intent accuracy** on the golden set) — the second is closer to how a real AI product team actually tracks quality over time. Both run on every push via [GitHub Actions](.github/workflows/ci.yml), and a regression in eval accuracy below 90% fails the build. Full writeup: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ---
 
@@ -188,8 +202,10 @@ The generative layer is still a first-class, swappable part of the design — se
 | "Backend" | Mock async functions with simulated latency | Swappable for real `fetch()` calls without touching call sites |
 | LLM (optional) | [Ollama](https://ollama.com) local HTTP API | Real local inference, zero cost, zero cloud dependency |
 | Persistence | `localStorage` (conversations + telemetry) | Zero-setup; the point is the AI logic, not a database layer |
+| Testing | [Vitest](https://vitest.dev) (117 tests) + a hand-built eval harness | See [Testing & evaluation](#testing--evaluation) |
+| CI | GitHub Actions | Typecheck, build, tests, and eval accuracy gate on every push |
 
-No external API keys are required to run or evaluate this project.
+No external API keys are required to run, test, or evaluate this project.
 
 ---
 
@@ -230,6 +246,7 @@ Written to be readable by someone who knows product but not ML — start here if
 - **[docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md)** — intent routing, confidence scoring, the escalation gate, and the anti-hallucination guardrail, in detail
 - **[docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md)** — the Simulated vs. Ollama response engines, and how to run this with a real local model
 - **[docs/ADMIN_DASHBOARD.md](docs/ADMIN_DASHBOARD.md)** — what every metric means, and an honest label of what's real vs. illustrative
+- **[docs/EVALUATION.md](docs/EVALUATION.md)** — the difference between unit tests and an AI eval harness, and why this project has both
 
 ---
 

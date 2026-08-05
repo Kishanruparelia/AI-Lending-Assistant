@@ -8,11 +8,13 @@ export function calculateEmi(principal: number, annualRatePercent: number, tenur
 }
 
 export function addMonths(dateIso: string, months: number): string {
-  const d = new Date(dateIso + 'T00:00:00')
-  const day = Math.min(d.getDate(), 28)
-  d.setDate(1)
-  d.setMonth(d.getMonth() + months)
-  d.setDate(day)
+  // Built entirely from UTC components — mixing a local-time `new Date(...)` parse with a
+  // `.toISOString()` (always UTC) read-back is off by a day for anyone in a positive UTC
+  // offset (IST included), which is exactly this app's target market. Caught by a test run
+  // in the Asia/Calcutta timezone; see finance.test.ts.
+  const [year, month, day] = dateIso.split('-').map(Number)
+  const clampedDay = Math.min(day, 28)
+  const d = new Date(Date.UTC(year, month - 1 + months, clampedDay))
   return d.toISOString().slice(0, 10)
 }
 
