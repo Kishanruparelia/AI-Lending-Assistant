@@ -1,5 +1,12 @@
 import type { TelemetryEvent } from '@/types/analytics'
-import { RETRIEVAL_SIMILARITY_THRESHOLD } from '@/lib/constants'
+import { getRetrievalProvider, type RetrievalProviderId } from '@/services/rag'
+
+/** Events logged before per-message provider tracking existed (or with corrupted data) fall
+ * back to TF-IDF's threshold, which was the only provider that existed at the time. */
+function groundingThresholdFor(providerId: string | null): number {
+  const id: RetrievalProviderId = providerId === 'embeddings' ? 'embeddings' : 'tfidf'
+  return getRetrievalProvider(id).groundingThreshold
+}
 
 export interface CountedLabel {
   label: string
@@ -63,7 +70,9 @@ export function computeDashboardStats(events: TelemetryEvent[], conversationCoun
 
   const kbEvents = events.filter((e) => (e.route === 'knowledge-base' || e.route === 'hybrid') && e.retrievalTopScore !== null)
   const retrievalAccuracy =
-    kbEvents.length === 0 ? null : kbEvents.filter((e) => (e.retrievalTopScore ?? 0) >= RETRIEVAL_SIMILARITY_THRESHOLD).length / kbEvents.length
+    kbEvents.length === 0
+      ? null
+      : kbEvents.filter((e) => (e.retrievalTopScore ?? 0) >= groundingThresholdFor(e.retrievalProviderId)).length / kbEvents.length
 
   const groundedEvents = events.filter((e) => !e.escalated)
   const avgGroundedConfidence = groundedEvents.length

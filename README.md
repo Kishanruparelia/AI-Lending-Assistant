@@ -54,11 +54,11 @@ npm run build   # production build (tsc + vite build)
 ## Testing & evaluation
 
 ```bash
-npm run test    # 117 unit + integration tests (Vitest)
+npm run test    # 128 unit + integration tests (Vitest)
 npm run eval    # golden-set accuracy eval — 36 real questions, reports intent/route/confidence/escalation accuracy
 ```
 
-These are two different kinds of check, on purpose: tests answer "does the code work," the eval harness answers "does the AI still get real questions right" (currently **100% intent accuracy** on the golden set) — the second is closer to how a real AI product team actually tracks quality over time. Both run on every push via [GitHub Actions](.github/workflows/ci.yml), and a regression in eval accuracy below 90% fails the build. Full writeup: [`docs/EVALUATION.md`](docs/EVALUATION.md).
+These are two different kinds of check, on purpose: tests answer "does the code work," the eval harness answers "does the AI still get real questions right" (currently **100% intent accuracy** on the golden set) — the second is closer to how a real AI product team actually tracks quality over time. Both run on every push via [GitHub Actions](.github/workflows/ci.yml), and a regression in eval accuracy below 90% fails the build. The eval harness always runs against the deterministic TF-IDF retrieval provider — the embeddings provider's own logic is tested separately with the real model mocked, keeping CI fast and hermetic (see docs/EVALUATION.md). Full writeup: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ---
 
@@ -79,7 +79,7 @@ This project implements all five, as real working code, for a synthetic but real
 ## What it can do
 
 - **Natural-language chat** over EMI, loan status, outstanding balance, KYC, foreclosure, charges, credit limit, collections, and more (22 recognized intents — see [`intentRules.ts`](src/services/nlu/intentRules.ts)).
-- **RAG over a real knowledge base** — 7 policy documents (Loan Policy, KYC, Foreclosure/Closure, Charges, EMI Rules, Collections, FAQs), chunked and retrieved by TF-IDF + cosine similarity, with every answer citing the source document, version, and section.
+- **RAG over a real knowledge base** — 7 policy documents (Loan Policy, KYC, Foreclosure/Closure, Charges, EMI Rules, Collections, FAQs), chunked and retrieved by cosine similarity, with every answer citing the source document, version, and section. **Two swappable retrieval engines**, switchable live from Settings: TF-IDF (instant, zero-download) or real neural sentence embeddings (a genuine multilingual transformer model, [`@huggingface/transformers`](https://github.com/huggingface/transformers.js), running in-browser via WebAssembly — no API key, no server). See [`docs/RAG.md`](docs/RAG.md) for an honest, empirically-tested comparison of when each wins.
 - **Tool/function calling** against 8 mock backend APIs (`getEMI`, `getLoanStatus`, `getOutstandingBalance`, `getNextPayment`, `getCreditLimit`, `getCustomerProfile`, `getLoanDetails`, `getRemainingEMIs`) with simulated network latency, modeled after a real REST client.
 - **Conversation memory** — "What's my EMI?" → "Can I pay it early?" correctly resolves "it" to the EMI/loan without re-asking.
 - **Confidence scoring**, shown transparently per message (intent-match strength, retrieval strength, backend data availability, frustration penalty), gating an automatic **human escalation offer** below threshold — plus a simulated live handoff.
@@ -133,7 +133,7 @@ flowchart TD
     SENT --> ROUTE{Route}
 
     ROUTE -->|tool-call| API["Call mock backend API(s)\ngetEMI, getLoanStatus, ..."]
-    ROUTE -->|knowledge-base| RAG["TF-IDF retrieval over\n7 policy documents"]
+    ROUTE -->|knowledge-base| RAG["Retrieval over 7 policy docs\n(TF-IDF or neural embeddings)"]
     ROUTE -->|hybrid| BOTH["Both: API call(s) + retrieval\n(e.g. foreclosure eligibility)"]
     ROUTE -->|escalation / chitchat| SKIP["Skip straight to response"]
 
@@ -164,7 +164,7 @@ Every box above is a real module, not a conceptual placeholder:
 | Intent classification | [`services/nlu/intentClassifier.ts`](src/services/nlu/intentClassifier.ts), [`intentRules.ts`](src/services/nlu/intentRules.ts) |
 | Sentiment | [`services/nlu/sentiment.ts`](src/services/nlu/sentiment.ts) |
 | Tool calling | [`services/api/`](src/services/api/), registry in [`toolRegistry.ts`](src/services/api/toolRegistry.ts) |
-| RAG retrieval | [`services/rag/`](src/services/rag/) (chunker, TF-IDF, retriever) |
+| RAG retrieval | [`services/rag/`](src/services/rag/) (chunker; two providers — TF-IDF and neural [`embeddingProvider.ts`](src/services/rag/embeddingProvider.ts) — behind a shared [`RetrievalProvider`](src/services/rag/types.ts) interface) |
 | Confidence scoring | [`services/orchestrator/confidence.ts`](src/services/orchestrator/confidence.ts) |
 | Orchestration (ties it all together) | [`services/orchestrator/agentOrchestrator.ts`](src/services/orchestrator/agentOrchestrator.ts) |
 | Response engines | [`services/llm/`](src/services/llm/) (simulated + Ollama) |
@@ -198,11 +198,12 @@ The generative layer is still a first-class, swappable part of the design — se
 | State | Zustand (`chatStore`, `settingsStore`, `telemetryStore`) | Minimal boilerplate, easy to trace a single store's responsibility |
 | Routing | React Router | Two routes: `/chat`, `/admin` |
 | Charts | Recharts | Admin dashboard |
-| "Vector DB" | In-memory TF-IDF index, dependency-free | See [`docs/RAG.md`](docs/RAG.md) for why this is a reasonable stand-in |
+| "Vector DB" | In-memory index (TF-IDF or real embeddings), dependency-free | See [`docs/RAG.md`](docs/RAG.md) — the embeddings are real, only the persistent-database part is stubbed |
+| Embeddings (optional) | [`@huggingface/transformers`](https://github.com/huggingface/transformers.js) (transformers.js), in-browser via WASM | Real multilingual sentence embeddings, zero API key, code-split so it only downloads if selected |
 | "Backend" | Mock async functions with simulated latency | Swappable for real `fetch()` calls without touching call sites |
 | LLM (optional) | [Ollama](https://ollama.com) local HTTP API | Real local inference, zero cost, zero cloud dependency |
 | Persistence | `localStorage` (conversations + telemetry) | Zero-setup; the point is the AI logic, not a database layer |
-| Testing | [Vitest](https://vitest.dev) (117 tests) + a hand-built eval harness | See [Testing & evaluation](#testing--evaluation) |
+| Testing | [Vitest](https://vitest.dev) (128 tests) + a hand-built eval harness | See [Testing & evaluation](#testing--evaluation) |
 | CI | GitHub Actions | Typecheck, build, tests, and eval accuracy gate on every push |
 
 No external API keys are required to run, test, or evaluate this project.
@@ -220,7 +221,7 @@ src/
 ├── lib/               finance.ts (EMI math), policy.ts (eligibility rules), constants.ts
 ├── services/
 │   ├── api/            Mock backend "REST" layer + the tool-calling registry
-│   ├── rag/             Chunking + TF-IDF vectorizer + retriever
+│   ├── rag/             Chunking + two RetrievalProviders (TF-IDF, neural embeddings)
 │   ├── nlu/              Intent rules/classifier, coreference, sentiment
 │   ├── orchestrator/   agentOrchestrator.ts (the core pipeline) + confidence.ts + followUps.ts
 │   ├── llm/                Provider interface + Simulated provider + Ollama provider
@@ -242,7 +243,7 @@ src/
 Written to be readable by someone who knows product but not ML — start here if you want the "how" and "why," not just the "what":
 
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the full request lifecycle, step by step
-- **[docs/RAG.md](docs/RAG.md)** — what retrieval-augmented generation actually is, how TF-IDF/cosine similarity works from first principles, and what changes in a real production system
+- **[docs/RAG.md](docs/RAG.md)** — what retrieval-augmented generation actually is, from first principles, for both retrieval engines (TF-IDF and real neural embeddings) — plus a head-to-head empirical comparison of when each wins, and what changes in a real production system
 - **[docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md)** — intent routing, confidence scoring, the escalation gate, and the anti-hallucination guardrail, in detail
 - **[docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md)** — the Simulated vs. Ollama response engines, and how to run this with a real local model
 - **[docs/ADMIN_DASHBOARD.md](docs/ADMIN_DASHBOARD.md)** — what every metric means, and an honest label of what's real vs. illustrative
@@ -271,7 +272,7 @@ Being explicit about this is itself a product-thinking point — an AI PM should
 | | Status |
 |---|---|
 | Intent classification, coreference, sentiment | **Real** — rule-based, runs on every message |
-| RAG retrieval (TF-IDF + cosine similarity) | **Real algorithm**, over a **real but small** (7-doc) corpus |
+| RAG retrieval (TF-IDF, or real neural embeddings via transformers.js) | **Real algorithms** (both), over a **real but small** (7-doc) corpus |
 | Tool calls / backend data | **Real function calls**, over **seeded mock data** (no live core banking system, obviously) |
 | Confidence score | **Real, computed** from named weighted factors — not a random number |
 | RAG retrieval accuracy (admin dashboard) | **Real proxy metric** — % of KB answers whose top match cleared the grounding threshold |
@@ -293,7 +294,7 @@ Being explicit about this is itself a product-thinking point — an AI PM should
 
 ## Roadmap / what a real production version would add
 
-This is scoped intentionally — see [`docs/RAG.md`](docs/RAG.md) and [`docs/LLM_PROVIDERS.md`](docs/LLM_PROVIDERS.md) for the specific "what changes in production" notes. At a system level, a real deployment would add: a real vector database with embeddings (pgvector/Pinecone + an embedding model) in place of TF-IDF; real backend/core-banking integration in place of mock APIs; a persisted backend database in place of `localStorage`; human-labeled evaluation sets for real hallucination/accuracy measurement; auth and PII handling; and a real live-agent handoff (chat routing to an actual support queue) in place of the simulated one.
+This is scoped intentionally — see [`docs/RAG.md`](docs/RAG.md) and [`docs/LLM_PROVIDERS.md`](docs/LLM_PROVIDERS.md) for the specific "what changes in production" notes. At a system level, a real deployment would add: a **persistent** vector database (pgvector/Pinecone) in place of the in-memory index — the embeddings themselves are already real, only durable/scalable storage is stubbed; a hybrid sparse+dense retrieval merge (reciprocal rank fusion) rather than choosing one provider per query, motivated by this project's own finding that neither wins every case (see docs/RAG.md); real backend/core-banking integration in place of mock APIs; a persisted backend database in place of `localStorage`; human-labeled evaluation sets for real hallucination/accuracy measurement; auth and PII handling; and a real live-agent handoff (chat routing to an actual support queue) in place of the simulated one.
 
 ## License
 

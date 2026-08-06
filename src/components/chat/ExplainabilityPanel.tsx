@@ -4,7 +4,7 @@ import type { AssistantMeta } from '@/types/chat'
 import type { AppLanguage } from '@/types/chat'
 import { t } from '@/services/i18n/strings'
 import { cn } from '@/lib/utils'
-import { RETRIEVAL_SIMILARITY_THRESHOLD } from '@/lib/constants'
+import { getRetrievalProvider, type RetrievalProviderId } from '@/services/rag'
 import { ConfidenceBadge } from './ConfidenceBadge'
 
 /** Renders its own trigger row (label + confidence badge + chevron) so the expanded panel
@@ -12,6 +12,10 @@ import { ConfidenceBadge } from './ConfidenceBadge'
  * row next to the badge — see git history for the truncation bug this replaced. */
 export function ExplainabilityPanel({ meta, language }: { meta: AssistantMeta; language: AppLanguage }) {
   const [open, setOpen] = useState(false)
+  // Looked up from the message's own recorded provider (not the current Settings toggle) so
+  // history stays correct if the user switches providers mid-session — see
+  // AssistantMeta.retrievalProviderId.
+  const retrievalProvider = getRetrievalProvider((meta.retrievalProviderId as RetrievalProviderId) ?? 'tfidf')
 
   return (
     <div className="w-full">
@@ -82,14 +86,16 @@ export function ExplainabilityPanel({ meta, language }: { meta: AssistantMeta; l
 
           {meta.retrievedChunks && meta.retrievedChunks.length > 0 && (
             <div>
-              <p className="mb-1 font-semibold text-slate-500">{t(language, 'chunksRetrieved')}</p>
+              <p className="mb-1 font-semibold text-slate-500">
+                {t(language, 'chunksRetrieved')} <span className="font-normal text-slate-400">— {retrievalProvider.label}</span>
+              </p>
               <ul className="space-y-0.5">
                 {meta.retrievedChunks.map((c) => (
                   <li key={c.chunkId} className="flex items-center justify-between gap-2 text-slate-600">
                     <span className="min-w-0 truncate">
                       {c.docTitle} — {c.heading}
                     </span>
-                    <span className={cn('shrink-0 font-medium', c.score >= RETRIEVAL_SIMILARITY_THRESHOLD ? 'text-success-600' : 'text-slate-400')}>
+                    <span className={cn('shrink-0 font-medium', c.score >= retrievalProvider.groundingThreshold ? 'text-success-600' : 'text-slate-400')}>
                       {c.score.toFixed(2)}
                     </span>
                   </li>

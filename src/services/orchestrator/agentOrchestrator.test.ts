@@ -7,8 +7,10 @@ const emptyMemory: TopicMemory = { lastIntentId: null, lastEntity: null, lastLoa
 function ask(userText: string, customerId: string, memory: TopicMemory = emptyMemory, language: 'en' | 'hi' = 'en') {
   // Deliberately omitting the onToken callback skips the artificial per-word streaming
   // delay in the Simulated provider, so these integration tests run at real API-latency
-  // speed only, not streaming speed.
-  return orchestrate({ userText, customerId, memory, language, providerId: 'simulated' })
+  // speed only, not streaming speed. Retrieval provider is fixed to 'tfidf' — it's instant
+  // and deterministic, unlike 'embeddings', which needs a real model download and is
+  // exercised separately (see embeddingProvider.test.ts) with the model mocked out.
+  return orchestrate({ userText, customerId, memory, language, providerId: 'simulated', retrievalProviderId: 'tfidf' })
 }
 
 describe('orchestrate — tool-call route (EMI)', () => {

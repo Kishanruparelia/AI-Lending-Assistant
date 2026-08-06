@@ -16,6 +16,7 @@ function makeEvent(overrides: Partial<TelemetryEvent> = {}): TelemetryEvent {
     route: 'tool-call',
     confidence: 0.9,
     retrievalTopScore: null,
+    retrievalProviderId: null,
     latencyMs: 500,
     escalated: false,
     escalationReason: null,

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, MessageSquarePlus, Plug, RotateCcw, Sparkles, Volume2, X } from 'lucide-react'
+import { LayoutDashboard, MessageSquarePlus, Plug, RotateCcw, Search, Sparkles, Volume2, X } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useSettingsStore } from '@/store/settingsStore'
 import { useUiStore } from '@/store/uiStore'
@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { ollamaProvider } from '@/services/llm'
+import { embeddingProvider, type RetrievalStatus } from '@/services/rag'
 import { t } from '@/services/i18n/strings'
 
 function relativeTime(ts: number): string {
@@ -26,11 +27,35 @@ function relativeTime(ts: number): string {
 export function Sidebar() {
   const location = useLocation()
   const { conversations, conversationOrder, activeConversationId, newConversation, selectConversation, ensureConversationForCustomer } = useChatStore()
-  const { language, activeCustomerId, providerId, ollamaBaseUrl, ollamaModel, voiceOutputEnabled, setLanguage, setActiveCustomer, setProviderId, setOllamaBaseUrl, setOllamaModel, toggleVoiceOutput } =
-    useSettingsStore()
+  const {
+    language,
+    activeCustomerId,
+    providerId,
+    retrievalProviderId,
+    ollamaBaseUrl,
+    ollamaModel,
+    voiceOutputEnabled,
+    setLanguage,
+    setActiveCustomer,
+    setProviderId,
+    setRetrievalProviderId,
+    setOllamaBaseUrl,
+    setOllamaModel,
+    toggleVoiceOutput,
+  } = useSettingsStore()
   const [checkStatus, setCheckStatus] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  const [embeddingStatus, setEmbeddingStatus] = useState<RetrievalStatus>(() => embeddingProvider.getStatus?.() ?? { state: 'idle', detail: '', progress: 0 })
   const { mobileSidebarOpen, closeMobileSidebar } = useUiStore()
+
+  useEffect(() => embeddingProvider.onStatusChange?.(setEmbeddingStatus), [])
+
+  // Pre-warm the model the moment "Semantic Search" is selected (including right after a
+  // page reload with it already persisted as the choice), rather than silently stalling the
+  // user's first real message on a multi-second download.
+  useEffect(() => {
+    if (retrievalProviderId === 'embeddings') void embeddingProvider.preload?.()
+  }, [retrievalProviderId])
 
   const handleCustomerChange = (customerId: string) => {
     setActiveCustomer(customerId)
@@ -198,6 +223,53 @@ export function Sidebar() {
                   {checking ? 'Checking…' : 'Test connection'}
                 </Button>
                 {checkStatus && <p className="text-[11px] text-slate-500">{checkStatus}</p>}
+              </div>
+            )}
+          </div>
+        </Disclosure>
+
+        <Disclosure
+          trigger={
+            <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+              <Search className="h-3.5 w-3.5" />
+              {t(language, 'retrievalEngine')}
+            </span>
+          }
+        >
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+            <select
+              value={retrievalProviderId}
+              onChange={(e) => setRetrievalProviderId(e.target.value as 'tfidf' | 'embeddings')}
+              className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs"
+            >
+              <option value="tfidf">{t(language, 'retrievalEngineTfidf')}</option>
+              <option value="embeddings">{t(language, 'retrievalEngineEmbeddings')}</option>
+            </select>
+            {retrievalProviderId === 'embeddings' && (
+              <div className="space-y-1.5">
+                <p
+                  className={cn(
+                    'text-[11px]',
+                    embeddingStatus.state === 'ready' && 'text-success-600',
+                    embeddingStatus.state === 'error' && 'text-danger-600',
+                    (embeddingStatus.state === 'idle' || embeddingStatus.state === 'loading') && 'text-slate-500',
+                  )}
+                >
+                  {embeddingStatus.detail}
+                </p>
+                {embeddingStatus.state === 'loading' && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full rounded-full bg-brand-500 transition-all"
+                      style={{ width: `${Math.round(embeddingStatus.progress * 100)}%` }}
+                    />
+                  </div>
+                )}
+                {(embeddingStatus.state === 'idle' || embeddingStatus.state === 'error') && (
+                  <Button variant="secondary" size="sm" className="w-full" onClick={() => void embeddingProvider.preload?.()}>
+                    {t(language, 'retrievalPreloadCta')}
+                  </Button>
+                )}
               </div>
             )}
           </div>

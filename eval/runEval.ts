@@ -48,6 +48,9 @@ async function runCase(testCase: GoldenCase): Promise<CaseResult> {
     memory: emptyMemory,
     language: testCase.language,
     providerId: 'simulated',
+    // 'tfidf' — instant and deterministic. The 'embeddings' provider needs a real model
+    // download and is intentionally kept out of the golden-set eval; see docs/EVALUATION.md.
+    retrievalProviderId: 'tfidf',
   })
   const latencyMs = Math.round(performance.now() - start)
   const meta = result.meta

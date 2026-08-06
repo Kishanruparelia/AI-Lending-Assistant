@@ -52,6 +52,11 @@ export interface AssistantMeta {
   escalationReason: EscalationReason
   latencyMs: number
   retrievedChunks?: RetrievedChunk[]
+  /** Which retrieval provider produced `sources`/`retrievedChunks` — stored per-message
+   * (rather than read from the live settings toggle) so history stays correct even if the
+   * user switches providers mid-session. 'tfidf' | 'embeddings', typed loosely here to avoid
+   * a chat-types -> rag-services import; see services/rag/types.ts for the real union. */
+  retrievalProviderId?: string
 }
 
 export interface ChatMessage {

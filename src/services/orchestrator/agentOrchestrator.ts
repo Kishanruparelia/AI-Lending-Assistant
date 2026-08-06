@@ -12,7 +12,7 @@ import type { RetrievedChunk } from '@/types/knowledge'
 import { CUSTOMER_PROFILES } from '@/data/customers'
 import { TOOL_REGISTRY, type ToolName } from '@/services/api/toolRegistry'
 import type { LoanStatusResult } from '@/services/api/loanApi'
-import { searchKnowledgeBase } from '@/services/rag/retriever'
+import { getRetrievalProvider, type RetrievalProviderId } from '@/services/rag'
 import { classifyIntent } from '@/services/nlu/intentClassifier'
 import { resolveCoreference } from '@/services/nlu/coreference'
 import { analyzeSentiment } from '@/services/nlu/sentiment'
@@ -21,7 +21,7 @@ import { getFollowUps } from './followUps'
 import { getProvider, type GroundingPackage, type ProviderId, type ToolFailureFact, type ToolResultFact } from '@/services/llm'
 import { simulatedProvider } from '@/services/llm/simulatedProvider'
 import { escalationReasonLabel, t } from '@/services/i18n/strings'
-import { ESCALATION_CONFIDENCE_THRESHOLD, RETRIEVAL_SIMILARITY_THRESHOLD, TOP_K_CHUNKS } from '@/lib/constants'
+import { ESCALATION_CONFIDENCE_THRESHOLD } from '@/lib/constants'
 
 export interface OrchestrateInput {
   userText: string
@@ -29,6 +29,7 @@ export interface OrchestrateInput {
   memory: TopicMemory
   language: AppLanguage
   providerId: ProviderId
+  retrievalProviderId: RetrievalProviderId
 }
 
 export interface OrchestrateResult {
@@ -114,7 +115,8 @@ export async function orchestrate(
     record('calling-api', t(lang, 'callingApi'), uniqueTools.map((n) => TOOL_REGISTRY[n].label).join(', '), stepStart)
   }
 
-  // ---- 4. SEARCHING KB: TF-IDF retrieval over the knowledge base ----
+  // ---- 4. SEARCHING KB: retrieval over the knowledge base (TF-IDF or neural embeddings) ----
+  const retrievalProvider = getRetrievalProvider(input.retrievalProviderId)
   let retrievedChunks: RetrievedChunk[] = []
   let retrievalTopScore: number | null = null
 
@@ -122,16 +124,16 @@ export async function orchestrate(
     stepStart = performance.now()
     const kbHint = primary?.rule.kbQuery ?? secondary?.rule.kbQuery
     const query = kbHint ? `${coref.resolvedText} ${kbHint}` : coref.resolvedText
-    retrievedChunks = searchKnowledgeBase(query, TOP_K_CHUNKS)
+    retrievedChunks = await retrievalProvider.search(query, retrievalProvider.topK)
     retrievalTopScore = retrievedChunks[0]?.score ?? 0
     record(
       'searching-kb',
       t(lang, 'searchingKb'),
-      retrievedChunks[0] ? `Top match: "${retrievedChunks[0].heading}" (similarity ${retrievalTopScore.toFixed(2)})` : 'No matches scored',
+      retrievedChunks[0] ? `Top match: "${retrievedChunks[0].heading}" (similarity ${retrievalTopScore.toFixed(2)}, ${retrievalProvider.label})` : 'No matches scored',
       stepStart,
     )
   }
-  const groundedChunks = retrievedChunks.filter((c) => c.score >= RETRIEVAL_SIMILARITY_THRESHOLD)
+  const groundedChunks = retrievedChunks.filter((c) => c.score >= retrievalProvider.groundingThreshold)
   // The route actually taken: a best-effort search that came up empty reads as "clarification",
   // not "knowledge-base" — it only counts as a real KB route once it found grounded evidence.
   const wantsKb = ruleWantsKb || groundedChunks.length > 0
@@ -153,6 +155,7 @@ export async function orchestrate(
     route,
     intentMatchStrength: primary?.matchStrength ?? 0,
     retrievalTopScore: attemptKb ? retrievalTopScore : null,
+    retrievalGoodScore: retrievalProvider.goodScore,
     toolOutcome,
     isFrustrated: sentiment.isFrustrated,
   })
@@ -230,6 +233,7 @@ export async function orchestrate(
     escalationReason,
     latencyMs: Math.round(performance.now() - turnStart),
     retrievedChunks,
+    retrievalProviderId: retrievalProvider.id,
   }
 
   const updatedMemory: TopicMemory = {

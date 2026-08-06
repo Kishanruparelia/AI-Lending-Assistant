@@ -11,6 +11,8 @@ export interface TelemetryEvent {
   route: ResponseRoute
   confidence: number
   retrievalTopScore: number | null
+  /** Which retrieval provider produced retrievalTopScore — see AssistantMeta.retrievalProviderId. */
+  retrievalProviderId: string | null
   latencyMs: number
   escalated: boolean
   escalationReason: string | null

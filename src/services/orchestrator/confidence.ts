@@ -1,7 +1,10 @@
 import type { ResponseRoute } from '@/types/chat'
 
-/** A cosine-similarity score at or above this is treated as "fully confident" retrieval — see docs/RAG.md for why raw TF-IDF scores are typically well under 1.0 even for a great match. */
-const RETRIEVAL_GOOD_SCORE = 0.3
+/** Fallback "fully confident" retrieval score, used only if a caller doesn't specify
+ * retrievalGoodScore. TF-IDF and embedding scores sit on genuinely different scales (see
+ * docs/RAG.md), so agentOrchestrator.ts always passes the active provider's own goodScore
+ * explicitly — this constant only matters for callers (like older tests) that don't. */
+const DEFAULT_RETRIEVAL_GOOD_SCORE = 0.3
 const FRUSTRATION_PENALTY = 0.25
 
 export type ToolOutcome = 'all-ok' | 'partial' | 'all-failed' | 'not-applicable'
@@ -10,6 +13,9 @@ export interface ConfidenceInput {
   route: ResponseRoute
   intentMatchStrength: number
   retrievalTopScore: number | null
+  /** The active retrieval provider's "fully confident" score. Defaults to 0.3 (TF-IDF's
+   * calibration) when omitted. */
+  retrievalGoodScore?: number
   toolOutcome: ToolOutcome
   isFrustrated: boolean
 }
@@ -52,7 +58,8 @@ export function computeConfidence(input: ConfidenceInput): ConfidenceResult {
   totalWeight += intentWeight
 
   if (input.retrievalTopScore !== null) {
-    const normalized = Math.min(1, input.retrievalTopScore / RETRIEVAL_GOOD_SCORE)
+    const goodScore = input.retrievalGoodScore ?? DEFAULT_RETRIEVAL_GOOD_SCORE
+    const normalized = Math.min(1, input.retrievalTopScore / goodScore)
     const weight = input.route === 'hybrid' ? 0.35 : 0.65
     factors.push({ label: 'Knowledge base retrieval strength', value: round(normalized), weight })
     weightedSum += normalized * weight
